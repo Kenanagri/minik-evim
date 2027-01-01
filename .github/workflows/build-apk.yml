@@ -1,0 +1,65 @@
+name: Android APK Olustur
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Kaynak kodlari indir
+        uses: actions/checkout@v4
+
+      - name: Node.js 22 kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Java 21 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Android SDK kur
+        uses: android-actions/setup-android@v3
+
+      - name: Bagimliliklari yukle
+        run: npm install --legacy-peer-deps
+
+      - name: Web uygulamasini derle (Vite)
+        run: npm run build
+
+      - name: Capacitor Android ekle ve senkronize et
+        run: |
+          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap add android
+          node - << 'EOF'
+            const fs = require('fs');
+            const p = 'android/app/src/main/AndroidManifest.xml';
+            let xml = fs.readFileSync(p, 'utf8');
+            if (!xml.includes('android:screenOrientation')) {
+              xml = xml.replace(
+                /<activity([\s\S]*?)android:name="\.MainActivity"/,
+                '<activity$1android:name=".MainActivity" android:screenOrientation="sensorLandscape"'
+              );
+              fs.writeFileSync(p, xml);
+            }
+          EOF
+          npx cap sync android
+
+      - name: Debug APK derle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: APK dosyasini yukle (Indirilebilir Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: minik-evim-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

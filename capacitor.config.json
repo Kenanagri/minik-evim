@@ -1,0 +1,8 @@
+{
+  "appId": "com.minikevim.oyun",
+  "appName": "Minik Evim",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
