@@ -2,8 +2,10 @@ name: Android APK Olustur
 
 on:
   push:
-    branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-apk:
@@ -24,8 +26,20 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Android SDK kur
-        uses: android-actions/setup-android@v3
+      - name: Android SDK kontrol ve lisanslar
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMGR="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          if [ -n "$SDKMGR" ]; then
+            echo "sdkmanager bulundu: $SDKMGR"
+            yes | "$SDKMGR" --licenses > /dev/null || true
+            "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" || true
+          else
+            echo "sdkmanager bulunamadi, hazir Android SDK kullanilacak."
+          fi
 
       - name: Bagimliliklari yukle
         run: npm install --legacy-peer-deps
@@ -33,31 +47,21 @@ jobs:
       - name: Web uygulamasini derle (Vite)
         run: npm run build
 
-      - name: Capacitor Android ekle ve senkronize et
+      - name: Capacitor Android projesi olustur
         run: |
           npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
-          npx cap add android
-          node - << 'EOF'
-            const fs = require('fs');
-            const p = 'android/app/src/main/AndroidManifest.xml';
-            let xml = fs.readFileSync(p, 'utf8');
-            if (!xml.includes('android:screenOrientation')) {
-              xml = xml.replace(
-                /<activity([\s\S]*?)android:name="\.MainActivity"/,
-                '<activity$1android:name=".MainActivity" android:screenOrientation="sensorLandscape"'
-              );
-              fs.writeFileSync(p, xml);
-            }
-          EOF
-          npx cap sync android
+          rm -rf android
+          ./node_modules/.bin/cap add android
+          node scripts/prepare-android.mjs
+          ./node_modules/.bin/cap sync android
 
       - name: Debug APK derle
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: APK dosyasini yukle (Indirilebilir Artifact)
+      - name: APK dosyasini yukle
         uses: actions/upload-artifact@v4
         with:
           name: minik-evim-apk
